@@ -1,4 +1,6 @@
 // Voce narrante (sintesi vocale del dispositivo) e i tre muggiti de su Erchitu.
+import { useEffect, useRef } from 'preact/hooks';
+
 let on = false, ctx = null;
 export const voiceOn = () => on;
 export function setVoice(v) {
@@ -24,4 +26,18 @@ export function moo() {
     o.type = 'sawtooth'; o.frequency.setValueAtTime(92, t); o.frequency.linearRampToValueAtTime(128, t + 0.5); o.frequency.linearRampToValueAtTime(84, t + 1.6);
     o.connect(f).connect(out).connect(ctx.destination); o.start(t); o.stop(t + 1.7);
   }
+}
+// Legge le novità della cronaca; `cues` è la frase da dire all'inizio di ogni fase.
+export function useNarration(v, cues) {
+  const spoken = useRef(null);
+  useEffect(() => {
+    if (!v || v.phase === 'lobby') { spoken.current = null; return; }
+    const mark = v.gameN + ':' + v.log.length + ':' + v.phase + ':' + (v.vote?.round || 0), old = spoken.current;
+    if (old?.mark === mark) return;
+    spoken.current = { mark, n: v.log.length, phase: v.phase, g: v.gameN };
+    if (!old || old.g !== v.gameN) { if (v.phase === 'ruoli') speak(cues.ruoli); return; }
+    if (v.phase === 'notte' && old.phase !== 'notte') moo();
+    for (const l of v.log.slice(Math.min(old.n, v.log.length))) speak(l.text);
+    if (v.phase !== old.phase && cues[v.phase]) speak(cues[v.phase]);
+  });
 }

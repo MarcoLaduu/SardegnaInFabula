@@ -1,0 +1,11 @@
+{
+  "name": "Sardegna in Fabula",
+  "short_name": "Sardegna in Fabula",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2a1238",
+  "theme_color": "#2a1238",
+  "icons": [{ "src": "./icona.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

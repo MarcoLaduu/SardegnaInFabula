@@ -29,9 +29,17 @@ const secs = [[0, 'Senza limite'], [30, '30 secondi'], [45, '45 secondi'], [60, 
 const Time = ({ x, k, label }) => <Row label={label}><select disabled={x.dis} value={x.s[k]} onChange={(e) => x.set(k, +e.target.value)}>{secs.map(([n, t]) => <option value={n}>{t}</option>)}</select></Row>;
 const Check = ({ x, k, label, hint }) => <Row label={label} hint={hint}><input type="checkbox" role="switch" disabled={x.dis} checked={x.s[k]} onChange={(e) => x.set(k, e.target.checked)} /></Row>;
 
-function Rules({ v, cmd }) {
+export function Rules({ v, cmd }) {
   const s = v.settings, set = (k, val) => cmd({ c: 'set', k, v: val }), dis = !v.isHost, x = { s, set, dis };
   const nar = v.players.find((p) => p.id === s.narrator);
+  if (v.giro) return (
+    <section class="carta"><h2>Come giocate</h2>
+      <Time x={x} k="tDay" label="Durata della discussione" />
+      <Check x={x} k="quietFirst" label="Prima notte tranquilla" hint="Nessuno muore prima di aver parlato" />
+      <Check x={x} k="openVote" label="Voto ad alta voce" hint={s.openVote ? 'Ognuno dice il suo voto e uno di voi lo segna' : 'Si vota in segreto passandosi il telefono'} />
+      <Check x={x} k="reveal" label="Svela il ruolo di chi muore" />
+    </section>
+  );
   return (
     <section class="carta"><h2>Come giocate</h2>
       <Row label="Dove siete" hint={s.place === 'stanza' ? 'Si discute a voce: la chat è spenta' : 'La chat è accesa'}><select disabled={dis} value={s.place} onChange={(e) => set('place', e.target.value)}><option value="remoto">A distanza</option><option value="stanza">Nella stessa stanza</option></select></Row>
@@ -45,7 +53,7 @@ function Rules({ v, cmd }) {
   );
 }
 
-function Deck({ v, cmd }) {
+export function Deck({ v, cmd }) {
   const [info, setInfo] = useState(null);
   const n = v.players.filter((p) => p.id !== v.settings.narrator).length;
   const size = Object.values(v.deck).reduce((a, b) => a + b, 0);

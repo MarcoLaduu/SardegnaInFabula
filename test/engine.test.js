@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as E from '../src/engine.js';
-import { ROLES, role, suggestDeck } from '../src/roles.js';
+import { ROLES, POWERS, role, suggestDeck } from '../src/roles.js';
 
 function setup(roles, settings = {}) {
   const g = E.newGame('TEST', 'p0');
@@ -174,6 +174,73 @@ test('nessuna fuga di segreti nella vista', () => {
   assert.equal(v.secret.length, 0); assert.equal(v.locked, false);
   assert.equal(E.viewFor(g, 'p1').players[0].role, 'lupo');
   E.act(g, 'p0', { t: 'chat', text: 'mangiamo' }, 0); assert.equal(E.viewFor(g, 'p7').chat.length, 0); assert.equal(E.viewFor(g, 'p1').chat.length, 1);
+});
+/* un telefono solo */
+function giro(roles, settings = {}) {
+  const g = E.newLocalGame();
+  roles.forEach((_, i) => E.addPlayer(g, 'p' + i, 'G' + i));
+  Object.assign(g.settings, { quietFirst: false }, settings);
+  g.autoDeck = false; g.deck = {}; for (const r of roles) g.deck[r] = (g.deck[r] || 0) + 1;
+  E.command(g, E.TABLE, { c: 'start' }, 0); roles.forEach((r, i) => { g.players[i].role = r; });
+  for (let id; (id = E.holder(g));) E.act(g, id, { t: 'ready', on: true }, 0);
+  E.advance(g, 0);
+  return g;
+}
+test('telefono solo: la fattucchiera salva alla cieca e chi passa non svela niente', () => {
+  for (const order of [['strega', 'lupo'], ['lupo', 'strega']]) {
+    const g = giro([...order, C, C, C, C]), w = order.indexOf('strega'), l = 1 - w;
+    for (let i = 0; i < 6; i++) {
+      assert.equal(E.holder(g), 'p' + i);
+      assert.deepEqual(E.viewFor(g, 'p' + i).me.victims, []);
+      if (i === w) A(g, i, 'power', { heal: true, poison: null }); else if (i === l) A(g, i, 'pack', ['p3']); else A(g, i, 'suspect', 'p0');
+    }
+    assert.equal(E.holder(g), null); E.advance(g, 0);
+    assert.equal(alive(g).length, 6); assert.equal(g.players[w].heal, false); assert.match(g.players[w].notes[0].text, /G3/);
+  }
+});
+test('telefono solo: cogas in disaccordo a maggioranza, e due vittime dopo il vitello', () => {
+  let g = giro(['lupo', 'lupo', 'lupo', C, C, C, C, C]);
+  A(g, 0, 'pack', ['p3']); assert.deepEqual(E.viewFor(g, 'p1').players[0].pack, ['p3']); assert.equal(E.viewFor(g, 'p4').players[0].pack, null);
+  A(g, 1, 'pack', ['p4']); A(g, 2, 'pack', ['p4']); E.advance(g, 0); assert.ok(!alive(g).includes(4)); assert.ok(alive(g).includes(3));
+  g = giro(['lupo', 'cucciolo', C, C, C, C, C, C, C]); E.advance(g, 0); lynch(g, 1); E.advance(g, 0);
+  A(g, 0, 'pack', ['p3']); assert.equal(g.night.acts.p0?.pack, undefined);
+  A(g, 0, 'pack', ['p3', 'p4']); E.advance(g, 0); assert.ok(!alive(g).includes(3) && !alive(g).includes(4));
+});
+test('telefono solo: taccuini, tempo della discussione e vista del tavolo', () => {
+  const g = giro(['lupo', 'veggente', C, C, C, C]);
+  A(g, 0, 'pack', ['p2']); A(g, 1, 'power', 'p0'); E.advance(g, 5000);
+  assert.equal(E.holder(g), null); assert.equal(g.deadline, null);
+  E.command(g, E.TABLE, { c: 'told' }, 5000);
+  for (const i of [0, 1, 3, 4, 5]) { assert.equal(E.holder(g), 'p' + i); assert.equal(g.deadline, null); E.act(g, 'p' + i, { t: 'ready', on: true }, 9000); }
+  assert.equal(E.holder(g), null); assert.equal(g.deadline, 9000 + 240000);
+  const v = E.viewFor(g, E.TABLE); assert.ok(v.players.every((p) => !p.role && !p.lover && !p.charmed)); assert.equal(v.secret.length, 0); assert.equal(v.me.notes.length, 0);
+  E.advance(g, 9000); A(g, 0, 'vote', 'p3'); E.command(g, E.TABLE, { c: 'unvote' }, 9000); assert.equal(E.holder(g), 'p0');
+});
+test('telefono solo: 2000 partite finiscono sempre', () => {
+  const any = (a) => a[Math.floor(Math.random() * a.length)];
+  for (let k = 0; k < 2000; k++) {
+    const n = 5 + (k % 20), g = E.newLocalGame();
+    for (let i = 0; i < n; i++) E.addPlayer(g, 'p' + i, 'G' + i);
+    if (k % 3) {
+      const pool = ROLES.filter((r) => !r.pack && r.id !== 'massone').map((r) => r.id), packs = ROLES.filter((r) => r.pack).map((r) => r.id);
+      g.autoDeck = false; g.deck = {}; for (let i = 0; i < n; i++) { const r = any(i < (n > 9 ? 2 : 1) ? packs : pool); g.deck[r] = (g.deck[r] || 0) + 1; }
+    }
+    g.settings.quietFirst = k % 2 === 0; E.command(g, E.TABLE, { c: 'start' }, 0);
+    let steps = 0;
+    while (g.phase !== 'fine' && ++steps < 20000) {
+      const id = E.holder(g), al = E.living(g).map((p) => p.id);
+      if (g.phase === 'vendetta') E.act(g, g.revenge[0], { t: 'shoot', to: any([null, ...al]) }, 0);
+      else if (!id) { if (g.phase === 'giorno' && g.told !== g.day) E.command(g, E.TABLE, { c: 'told' }, 0); else E.command(g, E.TABLE, { c: 'advance' }, 0); } else if (g.phase === 'voto') E.act(g, id, { t: 'vote', to: any([...(g.vote.cands || al), 'nessuno']) }, 0);
+      else if (g.phase !== 'notte') E.act(g, id, { t: 'ready', on: true }, 0);
+      else { // usa solo quello che mostra lo schermo di chi ha il telefono
+        const v = E.viewFor(g, id), s = v.me.slots.find((x) => !x.done), r = v.cast.find((x) => x.id === v.me.role), P = POWERS[r.power], mix = [...s.targets].sort(() => Math.random() - 0.5);
+        const to = s.k === 'pack' ? mix.slice(0, v.me.quota) : s.k === 'suspect' ? mix[0] : r.power === 'pozioni' ? { heal: Math.random() < 0.5, poison: Math.random() < 0.3 ? mix[0] : null } : P.aimless ? r.power : P.two ? mix.slice(0, 2) : mix[0] || 'passo';
+        E.act(g, id, { t: s.k, to }, 0);
+      }
+      if (steps % 50 === 0) JSON.parse(JSON.stringify(g));
+    }
+    assert.equal(g.phase, 'fine', `bloccata: ${g.phase} giorno ${g.day}`);
+  }
 });
 test('mazzo consigliato valido da 5 a 24', () => {
   for (let n = 5; n <= 24; n++) assert.equal(Object.values(suggestDeck(n)).reduce((a, b) => a + b), n, `n=${n}`);

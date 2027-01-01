@@ -7,13 +7,16 @@ import '@fontsource/alegreya-sans/latin-700.css';
 import './style.css';
 import { createRoom, enter, store } from './net.js';
 import { ROLES, GROUPS } from './roles.js';
-import { Sky, House, RoleInfo, useNow } from './ui.jsx';
+import { Sky, House, RoleInfo, useNow, useAwake, timeOf } from './ui.jsx';
 import { Lobby } from './lobby.jsx';
 import { Play, MyRole, Chat, PHASES } from './play.jsx';
-import { setVoice, voiceOn, speak, moo } from './voice.js';
+import { Giro, savedGiro } from './giro.jsx';
+import { setVoice, voiceOn, useNarration } from './voice.js';
 
+const GIRO = 'un-telefono'; // non può coincidere con un codice: quelli hanno sei lettere
 const codeOf = () => decodeURIComponent(location.hash.slice(1)).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6);
 const savedName = () => store.get('lif:nome') || '';
+const CUES = { ruoli: 'Guardate il vostro ruolo, senza farvi vedere.', notte: 'Prendete tutti il telefono e fate la vostra mossa.', giorno: 'Discutete.', voto: 'È ora di votare. Chi va al rogo?', vendetta: 'Resta un ultimo colpo.' };
 const setTime = (t) => { document.documentElement.dataset.time = t; };
 
 function Home() {
@@ -33,6 +36,8 @@ function Home() {
           <button class="primo grande" disabled={busy}>Crea il villaggio</button></form>
         <form class="carta" onSubmit={(e) => { e.preventDefault(); if (name.trim()) store.set('lif:nome', name.trim()); if (code.length === 6) location.hash = code; }}><h2>Entra con un codice</h2><p class="tenue">Sono le sei lettere che vede chi ha creato il villaggio.</p>
           <label>Codice<input id="codice" class="cod" required minLength="6" maxLength="6" autocapitalize="characters" autocomplete="off" spellcheck={false} value={code} onInput={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} /></label><button class="grande">Entra</button></form>
+        <section class="carta un-telefono"><div><h2>Un telefono solo</h2><p class="tenue">Siete nella stessa stanza? Giocate passandovi questo telefono, anche senza internet.</p></div>
+          <button class="grande" onClick={() => { location.hash = GIRO; }}>{savedGiro() ? 'Riprendi la partita' : 'Gioca con un telefono'}</button></section>
         <section class="regole"><h2>Come si gioca</h2>
           <div class="passi-gioco"><div><h3>Ognuno riceve un ruolo segreto</h3><p>Lo vedi solo tu, sul tuo telefono. Quasi tutti sono dalla parte del paese, qualcuno è una coga: una strega vampiro della tradizione sarda.</p></div><div><h3>Di notte si agisce in silenzio</h3><p>Le cogas si accordano su chi attaccare, gli altri usano i loro poteri. Anche chi non ne ha tocca lo schermo, così nessuno si tradisce.</p></div><div><h3>Di giorno si discute e si vota</h3><p>Chi prende più voti finisce al rogo. Il paese vince quando non ci sono più cogas, le cogas vincono quando sono tante quanti gli altri.</p></div></div>
           <h2>I ruoli e le loro leggende</h2>{Object.entries(GROUPS).map(([k, t]) => <div key={k}><h3 class="gruppo">{t}</h3><div class="griglia">{ROLES.filter((r) => r.group === k).map((r) => <RoleInfo key={r.id} r={r} />)}</div></div>)}
@@ -54,27 +59,17 @@ function Join({ st, net, code }) {
 
 function Room({ code }) {
   const [st, set] = useState({ status: 'connessione', view: null }), net = useRef(null), [role, setRole] = useState(false), [voice, setV] = useState(voiceOn()), [leave, setLeave] = useState(false);
-  const now = useNow(500), v = st.view, spoken = useRef(null), notes = useRef(0);
+  const now = useNow(500), v = st.view, notes = useRef(0);
   useEffect(() => {
     let dead = false;
     enter(code, (s) => !dead && set(s)).then((n) => { if (dead) n.stop(); else net.current = n; });
-    let lock; const wake = async () => { try { if (document.visibilityState === 'visible') lock = await navigator.wakeLock?.request('screen'); } catch { /* non supportato */ } };
-    wake(); document.addEventListener('visibilitychange', wake);
-    return () => { dead = true; net.current?.stop(); net.current = null; lock?.release?.(); document.removeEventListener('visibilitychange', wake); };
+    return () => { dead = true; net.current?.stop(); net.current = null; };
   }, [code]);
+  useAwake();
 
-  const time = !v || v.phase === 'lobby' || v.phase === 'notte' || v.phase === 'ruoli' ? 'notte' : v.phase === 'giorno' || (v.phase === 'fine' && v.winner?.team !== 'lupi') ? 'giorno' : 'tramonto';
+  const time = timeOf(v);
   useEffect(() => setTime(time), [time]);
-  useEffect(() => { // voce narrante: legge le novità
-    if (!v || v.phase === 'lobby') { spoken.current = null; return; }
-    const mark = v.gameN + ':' + v.log.length + ':' + v.phase + ':' + (v.vote?.round || 0), old = spoken.current;
-    if (old?.mark === mark) return;
-    spoken.current = { mark, n: v.log.length, phase: v.phase, g: v.gameN };
-    if (!old || old.g !== v.gameN) { if (v.phase === 'ruoli') speak('Guardate il vostro ruolo, senza farvi vedere.'); return; }
-    if (v.phase === 'notte' && old.phase !== 'notte') moo();
-    for (const l of v.log.slice(Math.min(old.n, v.log.length))) speak(l.text);
-    if (v.phase !== old.phase) speak({ notte: 'Prendete tutti il telefono e fate la vostra mossa.', giorno: 'Discutete.', voto: 'È ora di votare. Chi va al rogo?', vendetta: 'Resta un ultimo colpo.' }[v.phase] || '');
-  });
+  useNarration(v, CUES);
 
   const left = v?.deadline ? Math.max(0, Math.ceil((v.deadline - now - (st.offset || 0)) / 1000)) : null;
   const total = v && { notte: v.settings.tNight, giorno: v.settings.tDay, voto: v.settings.tVote }[v.phase];
@@ -102,8 +97,12 @@ function Room({ code }) {
 }
 
 function App() {
-  const [code, set] = useState(codeOf);
-  useEffect(() => { const f = () => { set(codeOf()); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const where = () => (location.hash === '#' + GIRO ? GIRO : codeOf());
+  const [code, set] = useState(where);
+  useEffect(() => { const f = () => { set(where()); scrollTo(0, 0); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  if (code === GIRO) return <Giro />;
   return code.length === 6 ? <Room key={code} code={code} /> : <Home />;
 }
 render(<App />, document.getElementById('app'));
+// Tiene una copia del sito sul telefono, per aprirlo anche senza connessione.
+if (import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js').catch(() => {});

@@ -23,12 +23,28 @@ Il paese vince quando non ci sono più cogas. Le cogas vincono quando sono tante
 ## Cosa offre
 
 - **A distanza o nella stessa stanza:** con la chat, oppure parlando dal vivo con il telefono in mano.
+- **Con un telefono solo:** ve lo passate di mano in mano, anche senza internet.
 - **Narratore automatico o umano:** può condurre il sito, così giocate tutti, oppure uno di voi.
 - **Voce narrante:** legge gli annunci e apre ogni notte con i tre muggiti de su Erchitu.
 - **Mazzo consigliato:** si adatta a quanti siete, ma potete scegliere ogni ruolo a mano.
 - **Regole regolabili:** durata delle fasi, prima notte tranquilla, voti in diretta, ruolo dei morti svelato oppure segreto.
 - **Giocatori finti:** per provare il gioco anche da soli.
 - **Racconto finale:** a fine partita si scopre chi era chi, cosa è successo ogni notte e chi aveva più fiuto.
+
+## Con un telefono solo
+
+Nella pagina iniziale premi **Gioca con un telefono** e scrivi i nomi nell’ordine in cui siete seduti. Prima di ogni schermata segreta una copertina dice a chi passare il telefono.
+
+- **Notte:** il telefono gira tra tutti i vivi, e ognuno fa una mossa.
+- **Alba:** si legge insieme cosa è successo, poi un secondo giro mostra a ognuno il proprio taccuino.
+- **Voto:** ad alta voce, con uno che segna i voti, oppure in segreto passandosi il telefono.
+
+Due regole cambiano, per non svelare i ruoli con l’ordine dei passaggi:
+
+- **La Fattucchiera** decide se usare il filu ’e ferru senza sapere chi è stato attaccato. Se non c’è nessun attacco, il rimedio le resta.
+- **Le cogas** scelgono una alla volta, vedendo le scelte di chi è già passata. Vince la maggioranza, a parità decide la sorte.
+
+Per giocare senza internet basta aver aperto il sito una volta con la connessione. La partita resta salvata sul telefono.
 
 ## I 32 ruoli
 
@@ -108,7 +124,7 @@ Il sito è pubblicato con GitHub Pages dal ramo `main`, cartella `/docs`.
 
 ## Come funziona
 
-Non c'è un server del gioco. La partita vive nel browser di chi crea il villaggio, e gli altri si collegano attraverso due server MQTT pubblici, EMQX e HiveMQ. Se uno non risponde si usa l'altro.
+Non c'è un server del gioco. Nelle partite a più telefoni la partita vive nel browser di chi crea il villaggio, e gli altri si collegano attraverso due server MQTT pubblici, EMQX e HiveMQ. Se uno non risponde si usa l'altro.
 
 - **Chi crea il villaggio deve tenere la pagina aperta,** meglio se su un PC. Se la chiude, la partita si ferma e riprende riaprendo lo stesso link dallo stesso browser.
 - **I ruoli viaggiano cifrati** tra ogni giocatore e chi ospita. Chi ospita, però, ha tutta la partita nel proprio browser e con gli strumenti per sviluppatori potrebbe leggerla.
@@ -122,6 +138,7 @@ Fatto con [Preact](https://preactjs.com), [Vite](https://vite.dev) e [MQTT.js](h
 | `src/engine.js` | Regole della partita |
 | `src/net.js` | Stanze, collegamento e cifratura |
 | `src/main.jsx`, `src/lobby.jsx`, `src/play.jsx`, `src/ui.jsx` | Schermate e disegni |
+| `src/giro.jsx` | Partita con un telefono solo |
 | `src/voice.js` | Voce narrante e muggiti |
 | `test/engine.test.js` | Prove delle regole |
 

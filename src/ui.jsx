@@ -68,6 +68,16 @@ export function useNow(ms = 500) {
   return Date.now();
 }
 
+// Non fa spegnere lo schermo durante la partita.
+export function useAwake() {
+  useEffect(() => {
+    let lock; const wake = async () => { try { if (document.visibilityState === 'visible') lock = await navigator.wakeLock?.request('screen'); } catch { /* non supportato */ } };
+    wake(); document.addEventListener('visibilitychange', wake);
+    return () => { lock?.release?.(); document.removeEventListener('visibilitychange', wake); };
+  }, []);
+}
+export const timeOf = (v) => (!v || v.phase === 'lobby' || v.phase === 'notte' || v.phase === 'ruoli' ? 'notte' : v.phase === 'giorno' || (v.phase === 'fine' && v.winner?.team !== 'lupi') ? 'giorno' : 'tramonto');
+
 export function Dialog({ title, onClose, children }) {
   const ref = useRef();
   useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);

@@ -11,30 +11,36 @@ const nameOf = (v, id) => (id === 'nessuno' ? 'Nessun rogo' : v.players.find((p)
 const roleOf = (v, id) => v.cast.find((r) => r.id === id);
 
 /* ---------- Il mio ruolo ---------- */
-export function MyRole({ v, onClose }) {
-  const [show, set] = useState(false), r = roleOf(v, v.me.role);
+export function RoleSheet({ v, notes = true }) {
+  const r = roleOf(v, v.me.role);
   const kin = (x) => (r.pack ? x?.pack : r.passive.includes('massone') && x?.passive.includes('massone'));
   const mates = v.all ? [] : v.players.filter((p) => p.id !== v.me.id && kin(roleOf(v, p.role)));
   return (
+    <><RoleInfo r={r} />
+      {mates.length > 0 && <p>{r.pack ? 'Le altre cogas' : 'Gli altri mamuthones'}: <b>{mates.map((p) => p.name).join(', ')}</b>.</p>}
+      {notes && <><h3>Taccuino</h3>
+        {v.me.notes.length ? <ul class="note">{[...v.me.notes].reverse().map((n, i) => <li key={i} class={n.tone}><small>Notte {n.day}</small>{n.text}</li>)}</ul> : <p class="tenue">Qui trovi quello che scopri di notte.</p>}</>}</>
+  );
+}
+export function MyRole({ v, onClose }) {
+  const [show, set] = useState(false);
+  return (
     <Dialog title="Il mio ruolo" onClose={onClose}>
       {!show ? <button class="retro" onClick={() => set(true)}><Icon n="occhio" /><span>Tocca per scoprire</span><small>Controlla che nessuno guardi il tuo schermo</small></button> : <>
-        <RoleInfo r={r} />
-        {mates.length > 0 && <p>{r.pack ? 'Le altre cogas' : 'Gli altri mamuthones'}: <b>{mates.map((p) => p.name).join(', ')}</b>.</p>}
-        <h3>Taccuino</h3>
-        {v.me.notes.length ? <ul class="note">{[...v.me.notes].reverse().map((n, i) => <li key={i} class={n.tone}><small>Notte {n.day}</small>{n.text}</li>)}</ul> : <p class="tenue">Qui trovi quello che scopri di notte.</p>}
+        <RoleSheet v={v} />
         <button onClick={() => set(false)}>Copri</button></>}
     </Dialog>
   );
 }
 
 /* ---------- Villaggio ---------- */
-function Village({ v, cands, sel, onPick }) {
+export function Village({ v, cands, sel, onPick }) {
   const votes = {};
   for (const p of v.players) if (p.vote) (votes[p.vote] ||= []).push(p.name);
   return (
     <ul class={'villaggio' + (cands ? ' scelta' : '')}>{v.players.filter((p) => !p.out).map((p) => {
       const r = p.role && p.id !== v.me.id ? roleOf(v, p.role) : null, can = cands?.includes(p.id), on = sel.includes(p.id);
-      const packs = v.players.filter((q) => q.pack === p.id).length, n = votes[p.id]?.length || 0;
+      const packs = v.players.filter((q) => q.pack && [].concat(q.pack).includes(p.id)).length, n = votes[p.id]?.length || 0;
       const inner = <><House id={p.id} dead={!p.alive} off={!p.on} />
         {(n > 0 || packs > 0) && <b class="voti" title={votes[p.id]?.join(', ')}>{n ? <Flame /> : <Icon n="coga" />}{n || packs}</b>}
         <span class="nome">{p.name}</span>
@@ -46,9 +52,9 @@ function Village({ v, cands, sel, onPick }) {
 }
 
 /* ---------- Mosse ---------- */
-const B = ({ on = true, go, children, cls = 'primo' }) => <button class={cls} disabled={!on} onClick={go}>{children}</button>;
+export const B = ({ on = true, go, children, cls = 'primo' }) => <button class={cls} disabled={!on} onClick={go}>{children}</button>;
 // Restituisce cosa mostrare nel pannello e quali case si possono toccare.
-function useMove(v, act) {
+export function useMove(v, act) {
   const [sel, setSel] = useState([]), [heal, setHeal] = useState(false), [again, setAgain] = useState(false);
   const me = v.me, r = me.role && roleOf(v, me.role);
   const slot = v.phase === 'notte' ? me.slots.find((s) => !s.done && s.mine == null) || me.slots.find((s) => !s.done) : null;
@@ -60,9 +66,16 @@ function useMove(v, act) {
   if (v.phase === 'notte' && me.alive && !me.out) {
     if (!slot) return { title: 'Fatto', text: 'Hai finito. Tieni il telefono in mano come gli altri e aspetta l’alba.' };
     const base = { cands: slot.targets, sel, pick: toggle(1) };
+    if (slot.k === 'pack' && v.giro) { // niente pannello rosso: si vedrebbe da lontano
+      const q = Math.min(me.quota, slot.targets.length);
+      return { ...base, pick: toggle(q), title: q > 1 ? 'Vendicate Su Vitellu: attaccate due persone' : 'Chi attaccate stanotte?', text: 'Il simbolo della strega segna le scelte delle cogas già passate. Se non siete d’accordo vince la maggioranza, a parità decide la sorte.', buttons: <B on={sel.length === q} go={() => act({ t: 'pack', to: sel })}>{sel.length ? `Attacca ${sel.map((i) => nameOf(v, i)).join(' e ')}` : q > 1 ? 'Tocca due case' : 'Tocca una casa'}</B> };
+    }
     if (slot.k === 'pack') return { ...base, tone: 'lupi', title: me.quota > 1 ? (me.victims.length ? `Dopo ${nameOf(v, me.victims[0])}, chi altro attaccate?` : 'Vendicate Su Vitellu: attaccate due persone') : 'Chi attaccate stanotte?', text: slot.mine ? `Hai scelto ${nameOf(v, slot.mine)}. Dovete scegliere tutte la stessa persona.` : 'Le case con la strega in volo sono le scelte delle altre cogas.', buttons: <B on={one && one !== slot.mine} go={() => act({ t: 'pack', to: one })}>{n1 ? `Attacca ${n1}` : 'Tocca una casa'}</B> };
     if (slot.k === 'suspect') return { ...base, title: 'Chi ti sembra una coga?', text: v.quiet && r.pack ? 'Stanotte non si attacca: riconosci le altre cogas e segna un nome per non dare nell’occhio.' : 'Stanotte non hai poteri da usare. Segna un sospetto: a fine partita vedrete chi ha più fiuto.', buttons: <B on={!!one} go={() => act({ t: 'suspect', to: one })}>{n1 ? `Sospetta di ${n1}` : 'Tocca una casa'}</B> };
     const P = POWERS[r.power];
+    if (r.power === 'pozioni' && v.giro) return { cands: me.poison ? slot.targets : [], sel, pick: toggle(1), title: 'Vuoi usare i tuoi rimedi?',
+      text: `${me.heal ? 'Il filu ’e ferru salva chiunque venga attaccato stanotte, ma saprai chi era solo all’alba. Se nessuno viene attaccato, ti resta.' : 'Il filu ’e ferru l’hai già usato.'} ${me.poison ? 'Tocca una casa se vuoi usare l’erba sardonica.' : 'L’erba sardonica l’hai già usata.'}`,
+      buttons: <>{me.heal && <label class="spunta"><input type="checkbox" checked={heal} onChange={(e) => setHeal(e.target.checked)} />Salva chi viene attaccato</label>}<B go={() => act({ t: 'power', to: { heal, poison: one || null } })}>{n1 ? `Avvelena ${n1}${heal ? ' e salva chi viene attaccato' : ''}` : heal ? 'Usa il filu ’e ferru' : 'Non usare rimedi'}</B></> };
     if (r.power === 'pozioni') {
       if (!v.locked) return { title: 'I rimedi sono pronti', text: 'Le cogas stanno ancora scegliendo. Tra poco saprai chi hanno attaccato.' };
       const vic = me.victims.map((i) => (i === me.id ? 'te' : nameOf(v, i))).join(' e ');
@@ -112,7 +125,7 @@ function Panel({ v, move, act, openRole }) {
   return <section class={'mossa ' + (move.tone || '')}><h2>{move.title}</h2><p>{move.text}</p>{move.buttons && <div class="bottoni">{move.buttons}</div>}</section>;
 }
 
-function Ending({ v }) {
+export function Ending({ v }) {
   const w = v.winner, won = w.ids.includes(v.me.id);
   const best = [...(v.sus || [])].filter((x) => x.s[0]).sort((a, b) => b.s[0] / b.s[1] - a.s[0] / a.s[1] || b.s[0] - a.s[0])[0];
   return (
@@ -124,7 +137,7 @@ function Ending({ v }) {
 }
 
 /* ---------- Colonna laterale ---------- */
-function Chronicle({ v }) {
+export function Chronicle({ v }) {
   const items = v.phase === 'fine' && v.secret.length ? null : v.log;
   if (items) return <ol class="cronaca">{[...items].reverse().map((l, i) => <li key={items.length - i} class={l.tone}>{l.text}</li>)}</ol>;
   const days = [...new Set([...v.log, ...v.secret].map((l) => l.day))];
@@ -142,7 +155,7 @@ export function Chat({ v, act }) {
   );
 }
 
-function Manage({ v, cmd }) {
+export function Manage({ v, cmd }) {
   const [say, set] = useState(''), [ask, setAsk] = useState(null), nar = v.isNarrator;
   const what = (p) => {
     const a = p.act; if (!a) return null;
@@ -164,6 +177,8 @@ function Manage({ v, cmd }) {
   );
 }
 
+export const CastList = ({ v }) => <div class="elenco">{v.cast.filter((r) => v.deck[r.id]).map((r) => <div key={r.id}><RoleInfo r={{ ...r, name: v.deck[r.id] > 1 ? `${r.name} × ${v.deck[r.id]}` : r.name }} /></div>)}</div>;
+
 export function Play({ v, act, cmd, openRole }) {
   const move = useMove(v, act), [tab, setTab] = useState('cronaca');
   const chat = v.settings.place === 'remoto', seen = useRef(v.chat.at(-1)?.n || 0), lastN = v.chat.at(-1)?.n || 0;
@@ -180,7 +195,7 @@ export function Play({ v, act, cmd, openRole }) {
       <aside class="carta">
         <div class="schede" role="tablist">{tabs.map(([k, t]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{t}{k === 'chat' && lastN > seen.current && <i aria-label="nuovi messaggi" />}</button>)}</div>
         {tab === 'cronaca' && <Chronicle v={v} />}{tab === 'chat' && <Chat v={v} act={act} />}{tab === 'gestione' && <Manage v={v} cmd={cmd} />}
-        {tab === 'ruoli' && <div class="elenco">{v.cast.filter((r) => v.deck[r.id]).map((r) => <div key={r.id}><RoleInfo r={{ ...r, name: v.deck[r.id] > 1 ? `${r.name} × ${v.deck[r.id]}` : r.name }} /></div>)}</div>}
+        {tab === 'ruoli' && <CastList v={v} />}
       </aside>
     </main>
   );

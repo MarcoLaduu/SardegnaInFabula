@@ -24,6 +24,16 @@ export function newGame(room, hostId) {
   };
 }
 
+// Partita con un telefono solo, che passa di mano in mano (`g.giro`). Chi ospita è
+// il "tavolo": non gioca, e la sua vista contiene solo quello che possono sapere tutti.
+export const TABLE = 'tavolo';
+export function newLocalGame() {
+  const g = newGame('', TABLE);
+  g.giro = true;
+  refreshDeck(g);
+  return g;
+}
+
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const list = (names) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`;
@@ -85,7 +95,7 @@ export function start(g, now) {
     const nar = p.id === g.settings.narrator;
     Object.assign(p, { out: nar, alive: !nar, role: nar ? null : bag.pop(), notes: [], ready: false, lover: null, lastGuard: null, used: 0, heal: true, poison: true, tough: false, muted: false, sus: [0, 0], shown: false, charmed: false, dug: false });
   }
-  Object.assign(g, { rage: false, day: 0, log: [], secret: [], chat: [], vote: null, night: null, lastLynch: null, revenge: [], after: null, winner: null, gameN: g.gameN + 1 });
+  Object.assign(g, { told: 0, rage: false, day: 0, log: [], secret: [], chat: [], vote: null, night: null, lastLynch: null, revenge: [], after: null, winner: null, gameN: g.gameN + 1 });
   go(g, 'ruoli', now);
 }
 
@@ -98,7 +108,7 @@ export function backToLobby(g) {
 function go(g, phase, now) {
   g.phase = phase; g.settle = null;
   const s = g.settings;
-  const secs = human(g) ? 0 : { ruoli: 0, notte: s.tNight, giorno: s.tDay, voto: s.tVote, verdetto: 9, vendetta: 40 }[phase] || 0;
+  const secs = human(g) || g.giro ? 0 : { ruoli: 0, notte: s.tNight, giorno: s.tDay, voto: s.tVote, verdetto: 9, vendetta: 40 }[phase] || 0;
   g.deadline = secs ? now + secs * 1000 : null;
   g.phaseAt = now;
 }
@@ -147,7 +157,7 @@ const witchWaiting = (g) => living(g).some((p) => roleOf(g, p).power === 'pozion
 
 export function slotDone(g, p, slot) {
   const a = g.night.acts[p.id] || {};
-  if (slot === 'pack') return g.night.locked;
+  if (slot === 'pack' && !g.giro) return g.night.locked;
   return a[slot] !== undefined;
 }
 
@@ -165,6 +175,13 @@ function beginNight(g, now) {
 function lockPack(g, now, timeout = false) {
   const n = g.night;
   if (n.locked) return;
+  if (g.giro) { // ognuna ha già indicato tutte le vittime: passano le più scelte, a parità decide la sorte
+    const c = {};
+    for (const p of packAlive(g)) for (const t of n.acts[p.id]?.pack || []) c[t] = (c[t] || 0) + 1;
+    n.victims = shuffle(Object.keys(c)).sort((a, b) => c[b] - c[a]).slice(0, n.quota);
+    n.locked = true;
+    return;
+  }
   const count = {};
   for (const p of packAlive(g)) { const t = n.acts[p.id]?.pack; if (t && P(g, t)?.alive) count[t] = (count[t] || 0) + 1; }
   const top = Math.max(0, ...Object.values(count));
@@ -248,7 +265,7 @@ function dawn(g, now) {
     let heal = false, infect = vs.length ? doers('contagia').find((p) => act(p, 'power') !== 'passo') : null;
     run('pozioni', (p, t) => {
       p.used--;
-      if (t.heal && p.heal && vs.length) { heal = true; p.heal = false; whisper(g, `${p.name} salva con il filu ’e ferru ${list(vs.map((v) => v.name))}.`); }
+      if (t.heal && p.heal && vs.length) { heal = true; p.heal = false; if (g.giro) note(g, p, `Le cogas hanno attaccato ${list(vs.map((v) => v.name))}: hai usato il filu ’e ferru.`, 'bene'); whisper(g, `${p.name} salva con il filu ’e ferru ${list(vs.map((v) => v.name))}.`); }
       if (t.poison && p.poison) { p.poison = false; whisper(g, `${p.name} dà l’erba sardonica a ${name(t.poison)}.`); n.poisoned = [...(n.poisoned || []), t.poison]; }
     });
     for (const v of vs) {
@@ -367,7 +384,7 @@ function finish(g, now) {
 
 export const voters = (g) => living(g).filter((p) => !p.muted);
 function beginVote(g, now, cands = null) {
-  g.vote = { cands, votes: {}, round: cands ? 2 : 1, result: null };
+  g.vote = { cands, votes: {}, round: cands ? 2 : 1, result: null, logAt: g.log.length };
   go(g, 'voto', now);
 }
 
@@ -408,7 +425,7 @@ export function advance(g, now) {
   switch (g.phase) {
     case 'ruoli': return beginNight(g, now);
     case 'notte':
-      if (!g.night.locked) { lockPack(g, now, true); if (g.night.victims.length && witchWaiting(g)) { g.settle = null; return; } }
+      if (!g.night.locked && !g.giro) { lockPack(g, now, true); if (g.night.victims.length && witchWaiting(g)) { g.settle = null; return; } }
       return dawn(g, now);
     case 'giorno': return beginVote(g, now);
     case 'voto': return verdict(g, now);
@@ -437,6 +454,28 @@ function allDone(g) {
   return false;
 }
 export const everyoneDone = allDone;
+
+/* ---------- Un telefono solo ---------- */
+
+// Ruoli che non scoprono né ricevono mai niente all’alba.
+const SILENT = ['nessuno', 'protegge', 'uccide', 'zittisce'];
+// Dipende solo dal mazzo, che è pubblico: saltare il giro non svela niente sulla notte.
+const morningRound = (g) => g.cast.some((r) => g.deck[r.id] && (!SILENT.includes(r.power) || r.passive.includes('coriaceo')));
+
+// A chi tocca il telefono adesso. null = resta in mezzo al tavolo.
+export function holder(g) {
+  const p = {
+    ruoli: () => inGame(g).find((q) => !q.ready),
+    notte: () => living(g).find((q) => slots(g, q).some((s) => !slotDone(g, q, s))),
+    giorno: () => g.told === g.day && morningRound(g) && living(g).find((q) => !q.ready),
+    voto: () => voters(g).find((q) => !g.vote.votes[q.id]),
+  }[g.phase]?.();
+  return p ? p.id : null;
+}
+// La discussione parte quando tutti hanno letto il taccuino.
+function startTalk(g, now) {
+  if (g.giro && g.phase === 'giorno' && g.told === g.day && !g.deadline && g.settings.tDay && !holder(g)) g.deadline = now + g.settings.tDay * 1000;
+}
 
 // Chiamata circa una volta al secondo da chi ospita. Restituisce true se qualcosa è cambiato.
 export function tick(g, now) {
@@ -498,7 +537,7 @@ export function act(g, pid, a, now) {
     return;
   }
   if (p.out) return;
-  if (a.t === 'ready') { if (g.phase === 'ruoli' || (g.phase === 'giorno' && p.alive)) p.ready = !!a.on; return; }
+  if (a.t === 'ready') { if (g.phase === 'ruoli' || (g.phase === 'giorno' && p.alive)) { p.ready = !!a.on; startTalk(g, now); } return; }
   if (a.t === 'shoot') { if (g.phase === 'vendetta' && g.revenge[0] === pid && (a.to === null || P(g, a.to)?.alive)) shoot(g, pid, a.to, now); return; }
   if (!p.alive) return;
   if (a.t === 'vote') {
@@ -508,13 +547,16 @@ export function act(g, pid, a, now) {
   }
   if (g.phase !== 'notte' || !slots(g, p).includes(a.t)) return;
   const mine = (g.night.acts[pid] ||= {}), ok = targets(g, p, a.t), r = roleOf(g, p);
-  if (a.t === 'pack') {
+  if (a.t === 'pack' && g.giro) {
+    const to = [].concat(a.to);
+    if (to.length === Math.min(g.night.quota, ok.length) && new Set(to).size === to.length && to.every((t) => ok.includes(t))) mine.pack = to;
+  } else if (a.t === 'pack') {
     if (g.night.locked || !ok.includes(a.to)) return;
     mine.pack = a.to;
     if (packAlive(g).every((q) => g.night.acts[q.id]?.pack === a.to)) lockPack(g, now);
   } else if (a.t === 'suspect') { if (ok.includes(a.to)) mine.suspect = a.to; } else if (r.power === 'pozioni') {
-    if (!g.night.locked) return; // prima deve sapere chi è la vittima
-    mine.power = { heal: !!a.to?.heal && p.heal && !!g.night.victims.length, poison: p.poison && ok.includes(a.to?.poison) ? a.to.poison : null };
+    if (!g.night.locked && !g.giro) return; // prima deve sapere chi è la vittima
+    mine.power = { heal: !!a.to?.heal && p.heal && (!!g.giro || !!g.night.victims.length), poison: p.poison && ok.includes(a.to?.poison) ? a.to.poison : null };
   } else if (a.to === 'passo') { if (!POWERS[r.power].must) mine.power = 'passo'; } else if (POWERS[r.power].aimless) { if (a.to === r.power) mine.power = a.to; }
   else if (POWERS[r.power].two) { if (Array.isArray(a.to) && a.to.length === need(g, p) && new Set(a.to).size === a.to.length && a.to.every((t) => ok.includes(t))) mine.power = a.to; } else if (ok.includes(a.to)) mine.power = a.to;
 }
@@ -535,6 +577,13 @@ export function command(g, pid, c, now) {
   }
   if (!host) return;
   switch (c.c) {
+    case 'told': if (g.giro && g.phase === 'giorno') { g.told = g.day; startTalk(g, now); } return;
+    case 'unvote': if (g.giro && g.phase === 'voto') delete g.vote.votes[Object.keys(g.vote.votes).at(-1)]; return;
+    case 'up': { // l’ordine dei nomi è quello in cui gira il telefono
+      const i = g.players.findIndex((q) => q.id === c.id);
+      if (lobby && i > 0) [g.players[i - 1], g.players[i]] = [g.players[i], g.players[i - 1]];
+      return;
+    }
     case 'start': return start(g, now);
     case 'lobby': return backToLobby(g);
     case 'bot': if (lobby) addBot(g); return;
@@ -559,7 +608,7 @@ export function command(g, pid, c, now) {
 /* ---------- Cosa può vedere ogni giocatore ---------- */
 
 export function viewFor(g, pid, online = {}) {
-  const me = P(g, pid), s = g.settings, playing = g.phase !== 'lobby';
+  const me = P(g, pid) || (g.giro && pid === TABLE ? { id: TABLE, name: '', out: true, alive: false, role: null, notes: [] } : null), s = g.settings, playing = g.phase !== 'lobby';
   if (!me) return null;
   const nar = playing && pid === s.narrator, over = g.phase === 'fine';
   const ghost = playing && !me.out && !me.alive && s.deadSee && !g.revenge.includes(pid);
@@ -572,14 +621,14 @@ export function viewFor(g, pid, online = {}) {
     k, done: slotDone(g, me, k), targets: targets(g, me, k), mine: night.acts[pid]?.[k] ?? null,
   })) : [];
   return {
-    room: g.room, phase: g.phase, day: g.day, gameN: g.gameN, deadline: g.deadline, isHost: pid === g.hostId, isNarrator: nar, all,
+    room: g.room, giro: !!g.giro, phase: g.phase, day: g.day, gameN: g.gameN, deadline: g.deadline, isHost: pid === g.hostId, isNarrator: nar, all,
     settings: s, deck: g.deck, autoDeck: g.autoDeck, cast: playing ? g.cast : undefined,
     problem: playing ? null : startProblem(g), quiet: !!night && isQuiet(g),
     players: g.players.map((p) => {
       const r = playing && p.role ? roleOf(g, p) : null;
       const seeRole = r && (all || p.id === pid || (knowsPack && r.pack) || p.shown || (mason && r.passive.includes('massone')) || (s.reveal && !p.alive));
       return {
-        id: p.id, name: p.name, bot: p.bot, alive: p.alive, out: p.out && playing, on: p.bot || p.id === g.hostId || !!online[p.id],
+        id: p.id, name: p.name, bot: p.bot, alive: p.alive, out: p.out && playing, on: !!g.giro || p.bot || p.id === g.hostId || !!online[p.id],
         role: seeRole ? r.id : null, lover: !!(playing && p.lover && (all || p.lover === pid || p.id === pid)), muted: playing && p.muted && g.phase !== 'notte',
         charmed: !!(playing && p.charmed && (piper || p.id === pid)),
         ready: !!p.ready && (g.phase === 'ruoli' || g.phase === 'giorno'), cause: !p.alive && (all || p.cause === 'rogo') ? p.cause : null,
